@@ -120,8 +120,9 @@ class TestPIMDetector:
                 "TimeGenerated": datetime.utcnow(),
                 "OperationName": "Add member to role completed (PIM activation)",
                 "CorrelationId": "valid-id",
-                # Missing TargetUser
-                "InitiatedByUser": "test@contoso.com",
+                # Missing InitiatedByUser (the actual required field - user email)
+                # InitiatedByUser is extracted from InitiatedBy.user.userPrincipalName
+                "TargetDisplayName": "Contributor",  # This is the role, not the user
                 "IsSelfAuthorized": True,
                 "RequestReason": "Testing",
                 "Result": "success"
@@ -130,7 +131,7 @@ class TestPIMDetector:
         
         mock_executor.execute_generated_query.return_value = results
         
-        # Should not crash, just skip invalid rows
+        # Should not crash, just skip invalid rows (missing user email)
         activations = detector.scan_activations()
         
         assert len(activations) == 0

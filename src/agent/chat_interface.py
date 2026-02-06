@@ -2,7 +2,8 @@
 Interactive chat interface for PIM monitoring agent.
 
 Provides conversational interface for querying PIM activations and
-user activities using natural language.
+user activities using natural language. Supports both AI Foundry agent
+framework and direct query execution for backward compatibility.
 """
 
 import logging
@@ -45,6 +46,22 @@ class ChatInterface:
         self._pim_detector: Optional[PIMDetector] = None
         self._activity_tracker: Optional[ActivityTracker] = None
         self._formatter: Optional[ReportFormatter] = None
+        self._foundry_agent = None
+        
+        # Check if AI Foundry is configured
+        self.use_foundry = self._check_foundry_config()
+        if self.use_foundry:
+            logger.info("AI Foundry configuration detected - using agent framework")
+        else:
+            logger.info("No AI Foundry configuration - using direct query execution")
+    
+    def _check_foundry_config(self) -> bool:
+        """Check if AI Foundry is configured."""
+        return all([
+            self.settings.azure_ai_project_name,
+            self.settings.azure_subscription_id,
+            self.settings.azure_resource_group
+        ])
     
     @property
     def query_generator(self) -> QueryGenerator:
@@ -87,6 +104,29 @@ class ChatInterface:
         if self._formatter is None:
             self._formatter = ReportFormatter()
         return self._formatter
+    
+    @property
+    def foundry_agent(self):
+        """Lazy initialization of Foundry agent."""
+        if self._foundry_agent is None and self.use_foundry:
+            from agent.foundry_agent import FoundryAgent
+            from tools.tool_handlers import ToolHandlers
+            
+            # Create tool handlers
+            tool_handlers = ToolHandlers(
+                pim_detector=self.pim_detector,
+                activity_tracker=self.activity_tracker,
+                query_executor=self.executor
+            )
+            
+            # Create Foundry agent
+            self._foundry_agent = FoundryAgent(
+                settings=self.settings,
+                tool_handlers=tool_handlers,
+                credential=self.auth.credential
+            )
+            logger.info("Foundry agent initialized successfully")
+        return self._foundry_agent
     
     def run(self) -> None:
         """
@@ -148,7 +188,8 @@ class ChatInterface:
     def _print_welcome(self) -> None:
         """Print welcome banner."""
         print("=" * 80)
-        print("🤖  Azure PIM Activity Audit Agent - Interactive Mode")
+        mode_str = "AI Foundry Agent" if self.use_foundry else "Direct Query Mode"
+        print(f"🤖  Azure PIM Activity Audit Agent - {mode_str}")
         print("=" * 80)
         print()
         print("Commands:")
@@ -229,10 +270,59 @@ class ChatInterface:
         """
         Handle natural language query.
         
+        Routes to Foundry agent if configured, otherwise uses direct query execution.
+        
         Args:
             query: User's natural language query
         """
         logger.info(f"Processing query: {query}")
+        
+        if self.use_foundry:
+            # Use AI Foundry agent framework
+            self._handle_query_with_foundry(query)
+        else:
+            # Use direct query execution (legacy mode)
+            self._handle_query_direct(query)
+    
+    def _handle_query_with_foundry(self, query: str) -> None:
+        """
+        Handle query using AI Foundry agent framework.
+        
+        Args:
+            query: User's natural language query
+        """
+        print("\n🤖 Processing with AI Foundry agent...\n")
+        
+        try:
+            response = self.foundry_agent.send_message(query)
+            print(response)
+            
+            # Store in conversation history
+            self.conversation_history.append({
+                "user": query,
+                "result": response[:200] + "..." if len(response) > 200 else response
+            })
+            
+            # Update activations from tool handlers if scan was performed
+            tool_handlers = self.foundry_agent.tool_handlers
+            if tool_handlers._recent_activations:
+                self.activations = tool_handlers._recent_activations
+            
+        except Exception as e:
+            logger.exception("Failed to process query with Foundry agent")
+            print(f"❌ Failed to process query: {e}")
+            self.conversation_history.append({
+                "user": query,
+                "result": f"Error: {str(e)}"
+            })
+    
+    def _handle_query_direct(self, query: str) -> None:
+        """
+        Handle query using direct query execution (legacy mode).
+        
+        Args:
+            query: User's natural language query
+        """
         
         # Check if query is about a specific user
         user_email = self._extract_user_email(query)

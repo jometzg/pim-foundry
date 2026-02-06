@@ -20,6 +20,13 @@ class Settings:
     azure_openai_deployment: str = "gpt-4"
     log_level: str = "INFO"
     
+    # Azure AI Foundry configuration (optional for backward compatibility)
+    azure_ai_project_name: Optional[str] = None
+    azure_subscription_id: Optional[str] = None
+    azure_resource_group: Optional[str] = None
+    azure_ai_project_endpoint: Optional[str] = None  # Direct endpoint URL (alternative to constructed)
+    azure_ai_project_endpoint: Optional[str] = None  # Full endpoint URL if not constructed
+    
     @classmethod
     def load(cls) -> "Settings":
         """
@@ -56,11 +63,21 @@ class Settings:
         azure_openai_deployment = os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4")
         log_level = os.getenv("LOG_LEVEL", "INFO")
         
+        # Load Azure AI Foundry configuration (optional)
+        azure_ai_project_name = os.getenv("AZURE_AI_PROJECT_NAME")
+        azure_subscription_id = os.getenv("AZURE_SUBSCRIPTION_ID")
+        azure_resource_group = os.getenv("AZURE_RESOURCE_GROUP")
+        azure_ai_project_endpoint = os.getenv("AZURE_AI_PROJECT_ENDPOINT")
+        
         return cls(
             azure_openai_endpoint=azure_openai_endpoint.rstrip("/"),
             log_analytics_workspace_id=log_analytics_workspace_id,
             azure_openai_deployment=azure_openai_deployment,
-            log_level=log_level.upper()
+            log_level=log_level.upper(),
+            azure_ai_project_name=azure_ai_project_name,
+            azure_subscription_id=azure_subscription_id,
+            azure_resource_group=azure_resource_group,
+            azure_ai_project_endpoint=azure_ai_project_endpoint
         )
 
 

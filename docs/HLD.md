@@ -1,15 +1,15 @@
 # High-Level Design (HLD)
 ## Azure PIM Activity Audit Agent
 
-**Document Version:** 1.0  
-**Date:** February 6, 2026  
-**Status:** Current System Documentation
+**Document Version:** 2.0  
+**Date:** January 9, 2024  
+**Status:** Current System Documentation (Updated for AI Foundry Integration)
 
 ---
 
 ## 1. System Overview
 
-The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azure Privileged Identity Management (PIM) activations and correlates user activities during elevation periods. The system uses Azure OpenAI (GPT-4) to dynamically generate Kusto Query Language (KQL) queries, eliminating the need for hardcoded query patterns.
+The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azure Privileged Identity Management (PIM) activations and correlates user activities during elevation periods. The system uses Azure OpenAI (GPT-4) to dynamically generate Kusto Query Language (KQL) queries, eliminating the need for hardcoded query patterns. **As of v2.0, the system supports Azure AI Foundry Agent Framework** for enhanced conversation management and tool orchestration.
 
 ### Purpose
 - Detect when users activate privileged roles via Azure PIM
@@ -19,9 +19,11 @@ The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azu
 
 ### Key Characteristics
 - **AI-Driven Query Generation**: Uses GPT-4 to convert natural language → KQL dynamically
+- **Agent Framework Support**: Optional Azure AI Foundry integration for advanced agent capabilities
+- **Dual-Mode Architecture**: Automatic fallback between Foundry agent and direct query execution
 - **Self-Correcting**: Automatically retries and fixes failed queries using AI
 - **Zero Hardcoded Queries**: All KQL queries are generated at runtime
-- **Context-Aware**: Maintains conversation history for follow-up questions
+- **Persistent Conversations**: Full thread history with AI Foundry (vs. 5-exchange limit in legacy mode)
 - **Dual-Mode Operation**: Interactive chat mode + automated batch mode
 
 ---
@@ -31,10 +33,10 @@ The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azu
 ### 2.1 Component Modules
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                      Main Entry Point                        │
-│                        (main.py)                            │
-└──────────────────────┬──────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────┐
+│                      Main Entry Point                              │
+│                        (main.py)                                   │
+└──────────────────────┬─────────────────────────────────────────────┘
                        │
           ┌────────────┴────────────┐
           │                         │
@@ -42,6 +44,18 @@ The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azu
     │ Chat Mode  │         │  Batch Mode    │
     │ (agent/)   │         │  (agent/)      │
     └─────┬──────┘         └───────┬────────┘
+          │                        │
+          │ (Auto-detect Foundry)  │ (Direct execution)
+          ├────────────────────────┤
+          │                        │
+  ┌───────▼─────────┐              │
+  │ FoundryAgent    │  [OPTIONAL]  │
+  │ (AI Foundry)    │              │
+  └───────┬─────────┘              │
+          │                        │
+  ┌───────▼──────────┐             │
+  │  ToolHandlers    │             │
+  └───────┬──────────┘             │
           │                        │
           └────────────┬───────────┘
                        │
@@ -74,6 +88,9 @@ The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azu
 | Module | Location | Purpose |
 |--------|----------|---------|
 | **Configuration** | `src/config/` | Environment settings, Azure authentication |
+| **AI Foundry Agent** | `src/agent/foundry_agent.py` | Optional: Azure AI Foundry agent wrapper (thread management, tool orchestration) |
+| **Tool Definitions** | `src/tools/pim_tools.py` | FunctionTool definitions for AI Foundry agent |
+| **Tool Handlers** | `src/tools/tool_handlers.py` | Tool execution logic bridging agent and core components |
 | **Query Generation** | `src/query/generator.py` | AI-powered KQL query generation |
 | **Query Execution** | `src/query/executor.py` | Execute queries, retry on failure |
 | **PIM Detection** | `src/scanner/pim_detector.py` | Scan AuditLogs for PIM activations |
@@ -121,7 +138,9 @@ The Azure PIM Activity Audit Agent is a Python CLI application that monitors Azu
 ```
 azure-identity>=1.15.0        # Azure authentication
 azure-monitor-query>=1.3.0    # Log Analytics queries
-openai>=1.12.0                # Azure OpenAI client
+azure-ai-projects>=1.0.0b1    # Azure AI Foundry agent framework
+azure-ai-inference>=1.0.0b1   # AI Foundry inference client
+openai>=1.12.0                # Azure OpenAI client (direct mode fallback)
 python-dotenv>=1.0.0          # Configuration management
 pytest>=8.0.0                 # Testing framework
 tabulate>=0.9.0               # Table formatting
@@ -158,6 +177,13 @@ Required environment variables (stored in `.env` file):
 - `AZURE_OPENAI_DEPLOYMENT`: GPT-4 deployment name (default: "gpt-4")
 - `LOG_LEVEL`: Logging verbosity (default: "INFO")
 
+Optional (for Azure AI Foundry mode):
+- `AZURE_AI_PROJECT_NAME`: Azure AI Foundry project name
+- `AZURE_SUBSCRIPTION_ID`: Azure subscription ID
+- `AZURE_RESOURCE_GROUP`: Azure resource group containing AI project
+
+**Mode Selection**: If Foundry variables are set, ChatInterface automatically uses AI Foundry agent framework. Otherwise, falls back to direct query execution (legacy mode).
+
 ### 4.4 Runtime Characteristics
 
 - **Python Version**: 3.11 or higher required
@@ -171,7 +197,8 @@ Required environment variables (stored in `.env` file):
 
 ### 4.5 Data Retention
 
-- **Conversation History**: Keeps last 5 exchanges in memory (not persisted)
+- **Conversation History (Legacy Mode)**: Keeps last 5 exchanges in memory (not persisted)
+- **Conversation History (Foundry Mode)**: Full thread history managed by Azure AI Foundry
 - **Query Results**: Ephemeral (not cached or stored)
 - **Logs**: Written to stdout (external logging system needed for persistence)
 
@@ -194,7 +221,32 @@ Required environment variables (stored in `.env` file):
 - Requires Azure OpenAI service (cost + dependency)
 - Query quality depends on AI model performance
 
-### 5.2 Time Filtering in Queries (Not API Parameters)
+**See**: [ADR-001: AI-Generated Queries](ADR/ADR-001-ai-generated-queries.md)
+
+### 5.2 Dual-Mode Architecture (Foundry + Legacy)
+
+**Decision**: Support both Azure AI Foundry agent framework and direct query execution with automatic mode selection.
+
+**Rationale**:
+- **Backward Compatibility**: Existing users without Foundry configuration continue working
+- **Gradual Migration**: Users can adopt Foundry when ready
+- **Zero Breaking Changes**: Existing integrations unaffected
+- **Advanced Features**: Foundry users get persistent threads, better tool orchestration
+- **Reduced Risk**: Fallback to legacy mode if Foundry unavailable
+
+**Trade-offs**:
+- Dual code paths increase maintenance complexity
+- Users need to understand two operational modes
+- Testing requires covering both paths
+
+**Implementation**:
+- ChatInterface detects Foundry configuration at runtime
+- If `AZURE_AI_PROJECT_NAME`, `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP` are set → Foundry mode
+- If Foundry vars missing → Legacy mode (direct query execution)
+
+**See**: [ADR-005: Azure AI Foundry Migration](ADR/ADR-005-azure-ai-foundry-migration.md)
+
+### 5.3 Time Filtering in Queries (Not API Parameters)
 
 **Decision**: All time filters embedded in KQL queries using `ago()` function, not passed as API `timespan` parameter.
 
@@ -206,7 +258,9 @@ Required environment variables (stored in `.env` file):
 
 **Implementation**: `QueryExecutor.execute_query()` always passes `timespan=None` to API.
 
-### 5.3 Self-Correcting Query Execution
+**See**: [ADR-002: Time Filtering in Queries](ADR/ADR-002-time-filtering-in-queries.md)
+
+### 5.4 Self-Correcting Query Execution
 
 **Decision**: Retry failed queries up to 3 times, using AI to analyze errors and generate fixes.
 
@@ -217,11 +271,31 @@ Required environment variables (stored in `.env` file):
 
 **Failure Strategy**: After 3 attempts, log detailed error and return empty results (fail-safe behavior).
 
+**See**: [ADR-003: Query Retry with AI Correction](ADR/ADR-003-query-retry-with-ai-correction.md)
+
 ---
 
 ## 6. Data Flow
 
-### 6.1 PIM Activation Scan Flow
+### 6.1 PIM Activation Scan Flow (Foundry Mode)
+
+```
+1. User → "scan for PIM activations in last 24 hours"
+2. ChatInterface → FoundryAgent.send_message(query)
+3. FoundryAgent → AIProjectClient → Agent Runtime
+4. Agent Runtime → Determine tool: scan_pim_activations
+5. Agent Runtime → ToolHandlers.handle_scan_pim_activations(lookback_hours=24)
+6. ToolHandlers → PIMDetector.scan_activations(24)
+7. PIMDetector → QueryExecutor.execute_generated_query(task_description)
+8. QueryExecutor → QueryGenerator → Azure OpenAI → [KQL Query]
+9. QueryExecutor → Log Analytics API → [Query Results]
+10. PIMDetector → [List of PIMActivation objects]
+11. ToolHandlers → Format as JSON → Agent Runtime
+12. Agent Runtime → Generate natural language response
+13. User ← Display formatted results
+```
+
+### 6.2 PIM Activation Scan Flow (Legacy Mode)
 
 ```
 1. User → "scan for PIM activations in last 24 hours"
@@ -235,7 +309,7 @@ Required environment variables (stored in `.env` file):
 9. User ← Display results
 ```
 
-### 6.2 Activity Correlation Flow
+### 6.3 Activity Correlation Flow (Both Modes)
 
 ```
 1. User → "What did user@domain.com do?"
