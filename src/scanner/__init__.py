@@ -1,0 +1,1 @@
+"""PIM activation detection module"""
