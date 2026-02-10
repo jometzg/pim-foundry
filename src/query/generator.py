@@ -21,6 +21,7 @@ AuditLogs table columns:
 - InitiatedBy (dynamic): Nested JSON object with structure: { "user": { "userPrincipalName": "email@domain.com", "displayName": "User Name" } }
   To extract the email, use: tostring(InitiatedBy.user.userPrincipalName)
   To extract the display name, use: tostring(InitiatedBy.user.displayName)
+- Reason for the activation, use the AdditionalDetails field with key "Justification"
 - TargetResources (dynamic): JSON array with target resource details. Each element has "displayName" and "id" properties.
   To extract the first resource's display name, use: tostring(TargetResources[0].displayName)
 - CorrelationId (string): Groups related PIM events (request/completion/expiration)
